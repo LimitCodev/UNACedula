@@ -10,11 +10,11 @@ app.use(express.json());
 app.use(cors());
 
 const db = mysql.createPool({
-  host: process.env.DB_HOST,
-  port: process.env.DB_PORT || 4000,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASS,
-  database: process.env.DB_NAME,
+  host: '***REMOVED***',
+  port: 4000,
+  user: '***REMOVED***',
+  password: '***REMOVED***',
+  database: 'unacedula',
   ssl: { rejectUnauthorized: true }
 });
 
