@@ -22,6 +22,12 @@ const db = mysql.createPool({
   connectionLimit: 10,
 });
 
+// El detalle del error (usuario de la base, IP, SQL) va solo al log del servidor, nunca al cliente.
+const fallo = (res, e) => {
+  console.error(e);
+  res.status(500).json({ ok: false, error: 'Error interno del servidor' });
+};
+
 const audit = (accion) =>
   db.query('INSERT INTO auditoria_electoral (accion) VALUES (?)', [accion]).catch(() => { });
 
@@ -43,7 +49,7 @@ app.get('/candidatos', async (req, res) => {
     `);
     res.json({ ok: true, candidatos });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -79,7 +85,7 @@ app.post('/auth/miembro', async (req, res) => {
     await audit(`Login miembro: DNI ${dni_usuario} — Mesa ${miembro.id_mesa}`);
     res.json({ ok: true, rol: miembro.rol, id_mesa: miembro.id_mesa, facultad: miembro.facultad, token_mesa });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -121,7 +127,7 @@ app.post('/auth/votante', async (req, res) => {
     await audit(`Login votante: DNI ${dni_usuario}`);
     res.json({ ok: true, id_mesa: mesaRows[0]?.id_mesa || null, facultad: elector.facultad, ya_voto: !!elector.ya_voto });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -166,7 +172,7 @@ app.get('/mesa/:id_mesa', async (req, res) => {
       miembros,
     });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -193,7 +199,7 @@ app.post('/mesa/asistencia', async (req, res) => {
     await audit(`Asistencia marcada: DNI ${dni} — Mesa ${id_mesa}`);
     res.json({ ok: true, presentes: miembros.filter(x => x.presente).length, total_miembros: miembros.length, miembros });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -215,7 +221,7 @@ app.post('/mesa/iniciar', async (req, res) => {
     await audit(`Mesa ${id_mesa} ABIERTA por DNI ${dni}`);
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -235,7 +241,7 @@ app.get('/mesa/:id_mesa/conteo', async (req, res) => {
     `, [id_mesa]);
     res.json({ ok: true, votos_emitidos: emitidosRows[0]?.votos_emitidos || 0, total_padron: padronRows[0]?.total_padron || 0 });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -255,7 +261,7 @@ app.get('/mesa/:id_mesa/avance', async (req, res) => {
     `, [id_mesa]);
     res.json({ ok: true, votos_emitidos: emitidosRows[0]?.votos_emitidos || 0, total_padron: padronRows[0]?.total_padron || 0 });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -291,7 +297,7 @@ app.post('/voto/emitir', async (req, res) => {
     await audit(`Voto emitido — Mesa ${id_mesa} — tipo: ${tipo}`);
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -341,7 +347,7 @@ app.get('/stats/global', async (req, res) => {
       por_facultad,
     });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -373,7 +379,7 @@ app.get('/stats/facultad/:facultad', async (req, res) => {
 
     res.json({ ok: true, ...padronRows[0], candidatos });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -393,7 +399,7 @@ app.get('/god/estado', async (req, res) => {
       votos_simulados: simRows[0]?.total || 0,
     });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -411,7 +417,7 @@ app.post('/god/toggle-elecciones', async (req, res) => {
     await audit(`Elecciones ${activas ? 'ACTIVADAS' : 'DESACTIVADAS'}`);
     res.json({ ok: true, activas });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -425,7 +431,7 @@ app.post('/god/habilitar-suplente', async (req, res) => {
     await audit(`Suplente ${num} habilitado — Mesa ${mesa}`);
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -440,7 +446,7 @@ app.post('/god/forzar-apertura', async (req, res) => {
     await audit(`Apertura forzada — Mesa ${mesa}`);
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -452,7 +458,7 @@ app.post('/god/extender-horario', async (req, res) => {
     await audit('Horario de votación extendido');
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -477,7 +483,7 @@ app.post('/god/simular-votos', async (req, res) => {
     await audit(`${cantidad} votos simulados (blanco=${blanco})`);
     res.json({ ok: true, cantidad });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -493,7 +499,7 @@ app.post('/god/reset-demo', async (req, res) => {
     await audit('RESET DEMO — BD limpiada');
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
@@ -507,7 +513,7 @@ app.get('/god/audit-log', async (req, res) => {
     );
     res.json({ ok: true, logs });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    fallo(res, e);
   }
 });
 
