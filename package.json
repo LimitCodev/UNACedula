@@ -1,0 +1,11 @@
+{
+  "name": "unacedula-vercel",
+  "private": true,
+  "description": "Dependencias de la función de Vercel (api/); deben coincidir con backend/package.json.",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "mysql2": "^3.22.5"
+  }
+}
