@@ -7,6 +7,10 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
+// El panel /god/* no tiene autenticación: solo se activa con GOD_ENABLED=1 (p. ej. en local).
+app.use('/god', (req, res, next) =>
+  process.env.GOD_ENABLED === '1' ? next() : res.status(403).json({ error: 'Panel de control desactivado' }));
+
 const db = mysql.createPool({
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT || 4000),
@@ -507,4 +511,9 @@ app.get('/god/audit-log', async (req, res) => {
   }
 });
 
-app.listen(8080, () => console.log('UNACedula backend UP :8080'));
+// En Vercel la app se exporta; en local o en Docker escucha en el 8080.
+if (require.main === module) {
+  app.listen(8080, () => console.log('UNACedula backend UP :8080'));
+}
+
+module.exports = app;

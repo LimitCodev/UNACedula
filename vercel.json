@@ -1,0 +1,13 @@
+{
+  "installCommand": "npm install --prefix backend --no-audit --no-fund",
+  "buildCommand": "",
+  "outputDirectory": "frontend",
+  "rewrites": [
+    { "source": "/candidatos", "destination": "/api" },
+    { "source": "/auth/:path*", "destination": "/api" },
+    { "source": "/mesa/:path*", "destination": "/api" },
+    { "source": "/voto/:path*", "destination": "/api" },
+    { "source": "/stats/:path*", "destination": "/api" },
+    { "source": "/god/:path*", "destination": "/api" }
+  ]
+}
