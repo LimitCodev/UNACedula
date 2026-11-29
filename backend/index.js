@@ -313,7 +313,7 @@ app.get('/stats/global', async (req, res) => {
       JOIN partido_politico p ON c.id_partido    = p.id_partido
       JOIN elector          e ON c.dni_candidato = e.dni
       LEFT JOIN voto_registrado v ON v.id_candidato = c.id_candidato AND v.tipo_voto = 'valido'
-      GROUP BY c.id_candidato ORDER BY c.id_candidato
+      GROUP BY c.id_candidato, p.nombre_partido, e.dni ORDER BY c.id_candidato
     `);
 
     const [totalesRows] = await db.query(`
@@ -374,7 +374,7 @@ app.get('/stats/facultad/:facultad', async (req, res) => {
       LEFT JOIN voto_registrado v ON v.id_candidato = c.id_candidato
       LEFT JOIN mesa             m ON v.id_mesa = m.id_mesa
       LEFT JOIN facultad         f ON m.id_facultad = f.id_facultad AND f.siglas = ?
-      GROUP BY c.id_candidato ORDER BY c.id_candidato
+      GROUP BY c.id_candidato, p.nombre_partido, e2.dni ORDER BY c.id_candidato
     `, [facultad]);
 
     res.json({ ok: true, ...padronRows[0], candidatos });
