@@ -61,7 +61,7 @@ function renderRoster(miembros) {
       </div>
       <div style="flex:1">
         <p class="roster-row__name">${roles[i] || 'Miembro'}</p>
-        <p class="roster-row__sub">DNI: ${m.dni || '—'} · ${m.token || '—'}</p>
+        <p class="roster-row__sub">DNI: ${m.dni || '—'}</p>
       </div>
       <span class="roster-row__status">${m.presente ? 'Presente' : 'Ausente'}</span>
     </div>`).join('');
@@ -127,7 +127,7 @@ async function iniciarMesa() {
   btn.textContent = 'Iniciando...';
 
   try {
-    const data = await API.iniciarMesa({ id_mesa: usuario.id_mesa, dni: usuario.dni });
+    const data = await API.iniciarMesa({ id_mesa: usuario.id_mesa, dni: usuario.dni, token_mesa: usuario.token_mesa });
     if (!data.ok) {
       showAlert('mesa-alert', 'error', data.error || 'No se pudo iniciar la mesa.');
       btn.disabled = false; return;
