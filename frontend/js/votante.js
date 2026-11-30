@@ -126,7 +126,7 @@ async function confirmarVoto() {
   try {
     const data = await API.emitirVoto({
       dni_usuario:     usuario.dni,
-      codigo_alumno:   usuario.codigo,
+      token_voto:      usuario.token_voto,
       id_candidato:    candidatos[seleccionado].id_candidato || candidatos[seleccionado].id,
       id_mesa:         usuario.id_mesa,
     });

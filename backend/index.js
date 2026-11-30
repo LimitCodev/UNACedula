@@ -2,9 +2,10 @@ require('dotenv').config();
 const express = require('express');
 const mysql = require('mysql2/promise');
 const cors = require('cors');
+const crypto = require('crypto');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '10kb' }));
 app.use(cors());
 
 // El panel /god/* no tiene autenticación: solo se activa con GOD_ENABLED=1 (p. ej. en local).
@@ -26,6 +27,19 @@ const db = mysql.createPool({
 const fallo = (res, e) => {
   console.error(e);
   res.status(500).json({ ok: false, error: 'Error interno del servidor' });
+};
+
+// Compara secretos en tiempo constante. Sin secreto configurado, siempre falla (cerrado por defecto).
+const mismoSecreto = (recibido, esperado) => {
+  if (!esperado || typeof recibido !== 'string') return false;
+  const a = Buffer.from(recibido), b = Buffer.from(esperado);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+
+// Firma que recibe el votante al ingresar: /voto/emitir la exige y así el PIN no se guarda en el navegador.
+const firmaVoto = (dni) => {
+  if (!process.env.SESSION_SECRET) throw new Error('Falta SESSION_SECRET');
+  return crypto.createHmac('sha256', process.env.SESSION_SECRET).update(String(dni)).digest('hex');
 };
 
 const audit = (accion) =>
@@ -125,7 +139,7 @@ app.post('/auth/votante', async (req, res) => {
     );
 
     await audit(`Login votante: DNI ${dni_usuario}`);
-    res.json({ ok: true, id_mesa: mesaRows[0]?.id_mesa || null, facultad: elector.facultad, ya_voto: !!elector.ya_voto });
+    res.json({ ok: true, id_mesa: mesaRows[0]?.id_mesa || null, facultad: elector.facultad, ya_voto: !!elector.ya_voto, token_voto: firmaVoto(elector.dni) });
   } catch (e) {
     fallo(res, e);
   }
@@ -146,7 +160,7 @@ app.get('/mesa/:id_mesa', async (req, res) => {
     const m = mesaRows[0];
 
     const [miembros] = await db.query(`
-      SELECT rol, dni_miembro AS dni, token_acceso AS token, asistencia_marcada AS presente
+      SELECT rol, dni_miembro AS dni, asistencia_marcada AS presente
       FROM miembro_mesa WHERE id_mesa = ? ORDER BY id_miembro
     `, [id_mesa]);
 
@@ -192,7 +206,7 @@ app.post('/mesa/asistencia', async (req, res) => {
       return res.json({ ok: false, error: 'Miembro no encontrado o token incorrecto.' });
 
     const [miembros] = await db.query(`
-      SELECT rol, dni_miembro AS dni, token_acceso AS token, asistencia_marcada AS presente
+      SELECT rol, dni_miembro AS dni, asistencia_marcada AS presente
       FROM miembro_mesa WHERE id_mesa = ? ORDER BY id_miembro
     `, [id_mesa]);
 
@@ -208,8 +222,15 @@ app.post('/mesa/asistencia', async (req, res) => {
    Body: { id_mesa, dni }
 ══════════════════════════════════════════ */
 app.post('/mesa/iniciar', async (req, res) => {
-  const { id_mesa, dni } = req.body;
+  const { id_mesa, dni, token_mesa } = req.body;
   try {
+    const [autorizado] = await db.query(`
+      SELECT 1 FROM miembro_mesa
+      WHERE id_mesa = ? AND dni_miembro = ? AND token_acceso = ? AND permiso_activo = TRUE AND asistencia_marcada = TRUE
+    `, [id_mesa, dni, token_mesa]);
+    if (!autorizado.length)
+      return res.status(403).json({ ok: false, error: 'Solo un miembro presente de esta mesa puede abrirla.' });
+
     const [qRows] = await db.query(
       'SELECT COUNT(*) AS presentes FROM miembro_mesa WHERE id_mesa = ? AND asistencia_marcada = TRUE',
       [id_mesa]
@@ -270,30 +291,52 @@ app.get('/mesa/:id_mesa/avance', async (req, res) => {
    Body: { dni_usuario, codigo_alumno, id_candidato, id_mesa }
 ══════════════════════════════════════════ */
 app.post('/voto/emitir', async (req, res) => {
-  const { dni_usuario, codigo_alumno, id_candidato, id_mesa } = req.body;
+  const { dni_usuario, token_voto, id_candidato, id_mesa } = req.body;
   try {
-    const [elRows] = await db.query(
-      'SELECT ya_voto, creditos_matriculados FROM elector WHERE dni = ? AND codigo_alumno = ?',
-      [dni_usuario, codigo_alumno]
-    );
-    if (!elRows.length) return res.json({ ok: false, error: 'Elector no encontrado.' });
-    if (elRows[0].ya_voto) return res.json({ ok: false, error: 'Usted ya emitió su voto.' });
+    if (!dni_usuario || !mismoSecreto(token_voto, firmaVoto(dni_usuario)))
+      return res.status(401).json({ ok: false, error: 'Sesión de votante no válida. Vuelva a ingresar.' });
+
+    const [cfgRows] = await db.query('SELECT elecciones_activas FROM configuracion_sistema WHERE id_config = 1');
+    if (!cfgRows[0]?.elecciones_activas)
+      return res.json({ ok: false, error: 'Las elecciones no están activas.' });
+
+    // La mesa debe estar abierta y ser la de la facultad del elector.
+    const [elRows] = await db.query(`
+      SELECT e.creditos_matriculados
+      FROM elector e
+      JOIN escuela es ON e.id_escuela = es.id_escuela
+      JOIN mesa    m  ON m.id_facultad = es.id_facultad AND m.id_mesa = ? AND m.estado_mesa = 'abierta'
+      WHERE e.dni = ?
+    `, [id_mesa, dni_usuario]);
+    if (!elRows.length) return res.json({ ok: false, error: 'Su mesa no está abierta.' });
     if (elRows[0].creditos_matriculados < 12) return res.json({ ok: false, error: 'Créditos insuficientes.' });
 
+    if (id_candidato) {
+      const [cRows] = await db.query('SELECT 1 FROM candidato WHERE id_candidato = ?', [id_candidato]);
+      if (!cRows.length) return res.json({ ok: false, error: 'Candidato no válido.' });
+    }
     const tipo = id_candidato ? 'valido' : 'blanco';
+
     const conn = await db.getConnection();
-    await conn.beginTransaction();
     try {
+      await conn.beginTransaction();
+      // Solo cambia si aún no votó: dos pedidos simultáneos no pueden registrar dos votos.
+      const [upd] = await conn.query('UPDATE elector SET ya_voto = TRUE WHERE dni = ? AND ya_voto = FALSE', [dni_usuario]);
+      if (upd.affectedRows !== 1) {
+        await conn.rollback();
+        return res.json({ ok: false, error: 'Usted ya emitió su voto.' });
+      }
       await conn.query(
         'INSERT INTO voto_registrado (id_mesa, id_candidato, tipo_voto) VALUES (?, ?, ?)',
         [id_mesa, id_candidato || null, tipo]
       );
-      await conn.query('UPDATE elector SET ya_voto = TRUE WHERE dni = ?', [dni_usuario]);
       await conn.commit();
     } catch (err) {
-      await conn.rollback(); conn.release(); throw err;
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
     }
-    conn.release();
     await audit(`Voto emitido — Mesa ${id_mesa} — tipo: ${tipo}`);
     res.json({ ok: true });
   } catch (e) {
@@ -490,12 +533,16 @@ app.post('/god/simular-votos', async (req, res) => {
 /* ══════════════════════════════════════════
    POST /god/reset-demo
 ══════════════════════════════════════════ */
+const resetDemo = async () => {
+  await db.query('DELETE FROM voto_registrado');
+  await db.query('UPDATE elector SET ya_voto = FALSE');
+  await db.query('UPDATE miembro_mesa SET asistencia_marcada = FALSE');
+  await db.query("UPDATE mesa SET estado_mesa = 'cerrada'");
+};
+
 app.post('/god/reset-demo', async (req, res) => {
   try {
-    await db.query('DELETE FROM voto_registrado');
-    await db.query('UPDATE elector SET ya_voto = FALSE');
-    await db.query('UPDATE miembro_mesa SET asistencia_marcada = FALSE');
-    await db.query("UPDATE mesa SET estado_mesa = 'cerrada'");
+    await resetDemo();
     await audit('RESET DEMO — BD limpiada');
     res.json({ ok: true });
   } catch (e) {
@@ -518,6 +565,26 @@ app.get('/god/audit-log', async (req, res) => {
 });
 
 // En Vercel la app se exporta; en local o en Docker escucha en el 8080.
+/* ══════════════════════════════════════════
+   GET /cron/reset-demo
+   Vercel Cron (vercel.json) lo llama una vez al día con «Authorization: Bearer CRON_SECRET».
+   Deja la demo limpia y con las elecciones activas.
+══════════════════════════════════════════ */
+app.get('/cron/reset-demo', async (req, res) => {
+  const esperado = process.env.CRON_SECRET && `Bearer ${process.env.CRON_SECRET}`;
+  if (!mismoSecreto(req.get('authorization'), esperado))
+    return res.status(401).json({ ok: false, error: 'No autorizado' });
+  try {
+    await resetDemo();
+    await db.query('UPDATE configuracion_sistema SET elecciones_activas = TRUE WHERE id_config = 1');
+    await db.query('DELETE FROM auditoria_electoral WHERE fecha_hora < NOW() - INTERVAL 7 DAY');
+    await audit('RESET DEMO diario (cron)');
+    res.json({ ok: true });
+  } catch (e) {
+    fallo(res, e);
+  }
+});
+
 if (require.main === module) {
   app.listen(8080, () => console.log('UNACedula backend UP :8080'));
 }
