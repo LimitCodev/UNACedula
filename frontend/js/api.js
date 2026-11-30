@@ -4,7 +4,7 @@
    En local, la API corre en http://localhost:8080.
 ══════════════════════════════════════════ */
 
-const BASE_URL = ['localhost', '127.0.0.1'].includes(location.hostname) ? 'http://localhost:8080' : '';
+const BASE_URL = ['localhost', '127.0.0.1', ''].includes(location.hostname) ? 'http://localhost:8080' : '';
 
 /* ── UTILIDADES ── */
 async function apiFetch(endpoint, options = {}) {
